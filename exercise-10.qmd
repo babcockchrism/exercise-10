@@ -1,0 +1,373 @@
+---
+title: "exercise-10"
+format: html
+---
+
+# Preliminaries
+
+``` {r}
+library(tidyverse)
+library(tibble)
+library(skimr)
+d <- tibble(read_csv("https://raw.githubusercontent.com/difiore/ada-datasets/refs/heads/main/AVONETdataset1.csv"))
+d <- d %>%
+  select("Species1", "Family1", "Order1", "Beak.Length_Culmen", "Beak.Width", "Beak.Depth", "Tarsus.Length", "Wing.Length", "Tail.Length", "Mass", "Habitat", "Migration", "Trophic.Level", "Trophic.Niche", "Min.Latitude", "Max.Latitude", "Centroid.Latitude", "Primary.Lifestyle", "Range.Size") %>%
+  mutate(Migration = as.factor(Migration))
+summary(d)
+```
+
+Species1, Family1, Order1, Habitat, Trophic.Level, Trophic.Niche, and Primary.Lifestyle are categorical, while Beak.Length_Culmen, Beak.Width, Beak.Depth, Tarsus.Length, Wing.Length, Tail.Length, Mass, Migration, Min.Latitude, Centroid.Latitude, and Range.Size are numeric. As written in Challenge 1 Step 1, I changed Migration to categorical.
+
+# Challenge 1: One-Factor ANOVA and Inference
+
+## Step 1
+
+``` {r}
+d_t <- d %>%
+  filter(!is.na(Trophic.Level))
+trophic_mass <- boxplot(data = d_t, log(Mass) ~ Trophic.Level)
+trophic_mass
+```
+
+``` {r}
+d_m <- d %>%
+  filter(!is.na(Trophic.Level))
+migration_mass <- boxplot(data = d_m, log(Mass) ~ Migration)
+migration_mass
+```
+
+## Step 2
+
+``` {r}
+lm_trophic <- lm(data = d_t, log(Mass) ~ Trophic.Level)
+summary(lm_trophic)
+```
+
+``` {r}
+lm_migration <- lm(data = d_m, log(Mass) ~ Migration)
+summary(lm_migration)
+```
+
+For both models, log(Mass) appears to be associated with all Trophic.Level and Migration categories, except for the Omnivore trophic level, and the F statistic for both models is large enough to reject the null hypothesis.
+
+Both Migration categories 2 and 3 are different from the reference level of Migration 1, and two (Herbivore and Omnivore) Trophic.Level categories out of 3 (Omnivore) are different from the reference level of Carnivore.
+
+``` {r}
+lm_migration_2 <- lm(data = d_m, log(Mass) ~ relevel(Migration, ref = "2"))
+summary(lm_migration_2)
+```
+
+``` {r}
+lm_migration_3 <- lm(data = d_m, log(Mass) ~ relevel(Migration, ref = "3"))
+summary(lm_migration_3)
+```
+
+Releveling the Migration categories still provides differences to the reference level.
+
+## Step 3
+
+``` {r}
+m_aov <- aov(data = d_m, log(Mass) ~ Migration)
+m_posthoc <- TukeyHSD(m_aov)
+m_posthoc
+```
+
+``` {r}
+plot(m_posthoc)
+```
+
+It looks like all Migration categories do differ "significantly" from one another.
+
+## Step 4
+
+
+
+``` {r}
+library(mosaic)
+d_t <- d_t %>%
+  mutate(logmass = log(Mass))
+actual_diff <- mean(d_t$logmass) - 0.75971
+nperm <- 10000
+permuted_diff <- vector(length = nrow(d_t))
+for(i in 1:nperm) {
+  permuted_diff[[i]] <- mean(sample(c(-1, 1), nrow(d_t), replace = TRUE) * abs(d_t$logmass - 0.75971))
+}
+p_t <-(sum(permuted_diff >= abs(actual_diff)) + sum(permuted_diff <= -abs(actual_diff)))/nperm
+histogram(permuted_diff, type = "count", xlab = "", ylab = "# Permutations", main = "Histogram of Permutation Distribution")
+ladd(panel.abline(v = actual_diff, ltw = 3, lwd = 2))
+ladd(panel.text(x = actual_diff, y = nperm * 0.08, "Test Statistic", srt = 90, pos = 4, offset = 1))
+```
+
+``` {r}
+cat("p value: ", p_t, "\n")
+```
+
+``` {r}
+actual_diff <- mean(d_t$logmass) - 0.37647
+nperm <- 10000
+permuted_diff <- vector(length = nrow(d_t))
+for(i in 1:nperm) {
+  permuted_diff[[i]] <- mean(sample(c(-1, 1), nrow(d_t), replace = TRUE) * abs(d_t$logmass - 0.37647))
+}
+p_t <-(sum(permuted_diff >= abs(actual_diff)) + sum(permuted_diff <= -abs(actual_diff)))/nperm
+histogram(permuted_diff, type = "count", xlab = "", ylab = "# Permutations", main = "Histogram of Permutation Distribution")
+ladd(panel.abline(v = actual_diff, ltw = 3, lwd = 2))
+ladd(panel.text(x = actual_diff, y = nperm * 0.08, "Test Statistic", srt = 90, pos = 4, offset = 1))
+```
+
+``` {r}
+cat("p value: ", p_t, "\n")
+```
+
+# Challenge 2: Data Wrangling plus One- and Two-Factor ANOVA
+
+## Step 1
+
+``` {r}
+lm_bl <- lm(data = d, log(Beak.Length_Culmen) ~ log(Mass))
+lm_tl <- lm(data = d, log(Tarsus.Length) ~ log(Mass))
+d <- d %>%
+  mutate(Beak.Length_Rel = lm_bl$residuals, Tarsus.Length_Rel = lm_tl$residuals)
+```
+
+## Step 2
+
+``` {r}
+tl_box <- boxplot(data = d, Tarsus.Length_Rel ~ Primary.Lifestyle)
+tl_box
+```
+
+``` {r}
+bl_box <- boxplot(data = d, Beak.Length_Rel ~ Trophic.Niche, las = 2)
+bl_box
+```
+
+## Step 3
+
+``` {r}
+plot(d_m$Range.Size)
+```
+
+``` {r}
+plot(log(d_m$Range.Size))
+```
+
+It looks like I'll have to transform Range.Size logarithmically. d_m already has non-scored Migration observations excluded.
+
+``` {r}
+box_rs <- boxplot(data = d_m, log(Range.Size) ~ Migration)
+```
+
+``` {r}
+lm_rs <- lm(data = d, log(Range.Size) ~ Migration)
+summary(lm_rs)
+```
+
+``` {r}
+aov_rs <- aov(data = d, log(Range.Size) ~ Migration)
+summary(aov_rs)
+```
+
+Based on the global model, range size is in fact associated with form of migration. Almost all of the variance (mean squares of 4035 out of (4035 + 8 =) 4043 total).
+
+Both Migration categories are different from the reference level, which is Migration 1.
+
+``` {r}
+lm_rs2 <- lm(data = d, log(Range.Size) ~ relevel(Migration, ref = "2"))
+summary(lm_rs2)
+```
+
+``` {r}
+lm_rs3 <- lm(data = d, log(Range.Size) ~ relevel(Migration, ref = "3"))
+summary(lm_rs3)
+```
+
+After releveling, all Migration categories are still different from each other.
+
+``` {r}
+rs_posthoc <- TukeyHSD(aov_rs)
+rs_posthoc
+```
+
+``` {r}
+plot(rs_posthoc)
+```
+
+All Migration categories still differ "significantly" from one another.
+
+## Step 4
+
+``` {r}
+d_pass <- d %>%
+  filter(Order1 == "Passeriformes" & !is.na(Beak.Length_Rel) & !is.na(Primary.Lifestyle) & !is.na(Trophic.Level))
+aov_pl <- aov(data = d_pass, Beak.Length_Rel ~ Primary.Lifestyle)
+box_pl <- boxplot(data = d_pass, Beak.Length_Rel ~ Primary.Lifestyle)
+box_pl
+```
+
+``` {r}
+summary(aov_pl)
+```
+
+``` {r}
+aov_tl <- aov(data = d_pass, Beak.Length_Rel ~ Trophic.Level)
+box_tl <- boxplot(data = d_pass, Beak.Length_Rel ~ Trophic.Level)
+box_tl
+```
+
+``` {r}
+summary(aov_tl)
+```
+
+``` {r}
+aov_comb <- aov(data = d_pass, Beak.Length_Rel ~ Primary.Lifestyle * Trophic.Level)
+box_comb <- boxplot(data = d_pass, Beak.Length_Rel ~ Primary.Lifestyle * Trophic.Level, las = 2)
+box_comb
+```
+
+``` {r}
+summary(aov_comb)
+```
+
+``` {r}
+lm_pl <- lm(data = d_pass, Beak.Length_Rel ~ Primary.Lifestyle)
+summary(lm_pl)
+```
+
+``` {r}
+lm_tl <- lm(data = d_pass, Beak.Length_Rel ~ Trophic.Level)
+summary(lm_tl)
+```
+
+According to the linear models, the relative beak length is different between primary lifestyles relative to aerial, and different between trophic levels relative to carnivores.
+
+## Step 5
+
+``` {r}
+lm_comb <- lm(data = d_pass, Beak.Length_Rel ~ Primary.Lifestyle + Trophic.Level)
+summary(lm_comb)
+```
+
+Based on the combined linear model output, since all but one coefficient has a p value of less than 0.05, I would say that relative beak length is related to both variables.
+
+## Step 6
+
+``` {r}
+lm_int <- lm(data = d_pass, Beak.Length_Rel ~ Primary.Lifestyle + Trophic.Level + Primary.Lifestyle:Trophic.Level)
+summary(lm_int)
+```
+
+Since all but one non-NA interaction coefficient has a p value of less than 0.05, relative beak length is related to both variables, and there is also a combined primary lifestyle-by-trophic level effect on relative beak length as well.
+
+## Step 7
+
+``` {r}
+interaction.plot(
+  x.factor = factor(d_pass$Primary.Lifestyle),
+  xlab = "Primary Lifestyle",
+  trace.factor = d_pass$Trophic.Level,
+  trace.label = "Trophic Level",
+  response = d_pass$Beak.Length_Rel,
+  ylab = "Mean Relative Beak Length"
+)
+```
+
+``` {r}
+library(emmeans)
+emmip(aov_comb, Trophic.Level ~ Primary.Lifestyle, CIs = TRUE)
+```
+
+## Step 8
+
+``` {r}
+equal_vars <- function(x_label = "x", y_label = "y", x, y, z_label = "z") {
+  sdx <- sd(x, na.rm = TRUE)
+  sdy <- sd(y, na.rm = TRUE)
+  if(sdx > sdy) result <- sdx/sdy
+  else result <- sdy/sdx
+  if(result >= 2) {
+    cat(x_label, " and ", y_label, " do not have equal variances for ", z_label, ".", "\n")
+    cat("fold difference = ", result, "\n")
+  }
+  else {
+    cat(x_label, " and ", y_label, " have equal variances for ", z_label, "!", "\n")
+    cat("fold difference = ", result, "\n")
+  }
+}
+equal_vars("culmen beak length", "mass", log(d$Beak.Length_Culmen), log(d$Mass))
+for(i in unique(d_pass$Primary.Lifestyle)) {
+  for(j in unique(d_pass$Primary.Lifestyle)) {
+    equal_vars(i, j, d_pass$Beak.Length_Rel[d_pass$Primary.Lifestyle == i], d_pass$Beak.Length_Rel[d_pass$Primary.Lifestyle == j], "relative beak length")
+  }
+}
+for(i in unique(d_pass$Trophic.Level)) {
+  for(j in unique(d_pass$Trophic.Level)) {
+    equal_vars(i, j, d_pass$Beak.Length_Rel[d_pass$Trophic.Level == i], d_pass$Beak.Length_Rel[d_pass$Trophic.Level == j], "relative beak length")
+  }
+}
+for(i in unique(d_m$Migration[!is.na(d_m$Migration)])) {
+  for(j in unique(d_m$Migration[!is.na(d_m$Migration)])) {
+    equal_vars(i, j, log(d_m$Mass[d_m$Migration == i]), log(d_m$Mass[d_m$Migration == j]), "mass")
+  }
+}
+for(i in unique(d$Migration[!is.na(d$Migration)])) {
+  for(j in unique(d$Migration[!is.na(d$Migration)])) {
+    equal_vars(i, j, log(d$Range.Size[d$Migration == i]), log(d$Range.Size[d$Migration == j]), "range size")
+  }
+}
+for(i in unique(d_t$Trophic.Level[!is.na(d_t$Trophic.Level)])) {
+  for(j in unique(d_t$Trophic.Level[!is.na(d_t$Trophic.Level)])) {
+    equal_vars(i, j, log(d_t$Mass[d_t$Trophic.Level == i]), log(d_t$Mass[d_t$Trophic.Level == j]), "mass")
+  }
+}
+```
+
+``` {r}
+plot(lm_bl$residuals)
+```
+
+``` {r}
+plot(lm_comb$residuals)
+```
+
+``` {r}
+plot(lm_int$residuals)
+```
+
+``` {r}
+plot(lm_migration$residuals)
+```
+
+``` {r}
+plot(lm_migration_2$residuals)
+```
+
+``` {r}
+plot(lm_migration_3$residuals)
+```
+
+``` {r}
+plot(lm_pl$residuals)
+```
+
+``` {r}
+plot(lm_rs$residuals)
+```
+
+``` {r}
+plot(lm_rs2$residuals)
+```
+
+``` {r}
+plot(lm_rs3$residuals)
+```
+
+``` {r}
+plot(lm_tl$residuals)
+```
+
+``` {r}
+plot(lm_trophic$residuals)
+```
+
+Based on the previous observation plots, the comparison of variances, and the residual plots, things in general seem to be normally distributed.
